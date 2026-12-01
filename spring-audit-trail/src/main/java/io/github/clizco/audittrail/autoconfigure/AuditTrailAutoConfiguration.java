@@ -13,6 +13,7 @@ import io.github.clizco.audittrail.core.TransactionCollector;
 import io.github.clizco.audittrail.hibernate.AuditEventListener;
 import io.github.clizco.audittrail.hibernate.AuditListenerRegistrar;
 import io.github.clizco.audittrail.hibernate.StateExtractor;
+import io.github.clizco.audittrail.store.AuditQueryStore;
 import io.github.clizco.audittrail.store.AuditStore;
 import io.github.clizco.audittrail.store.InMemoryAuditStore;
 import io.github.clizco.audittrail.store.JdbcAuditStore;
@@ -38,9 +39,10 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(AuditTrailProperties.class)
 public class AuditTrailAutoConfiguration {
 
+    /** Declared as {@link AuditQueryStore} so applications can inject it to read the trail back. */
     @Bean
-    @ConditionalOnMissingBean
-    AuditStore auditStore(AuditTrailProperties properties, ObjectProvider<DataSource> dataSource,
+    @ConditionalOnMissingBean(AuditStore.class)
+    AuditQueryStore auditStore(AuditTrailProperties properties, ObjectProvider<DataSource> dataSource,
             ObjectProvider<JsonMapper> jsonMapper) {
         DataSource ds = dataSource.getIfUnique();
         boolean jdbc = switch (properties.getStore()) {

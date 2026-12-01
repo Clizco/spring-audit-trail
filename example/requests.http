@@ -1,0 +1,31 @@
+### Demo users (demo only): ana / ana-password, admin / admin-password
+
+### List vehicles
+GET http://localhost:8080/vehicles
+Authorization: Basic ana ana-password
+
+### Send vehicle 1 to the workshop
+PUT http://localhost:8080/vehicles/1
+Authorization: Basic ana ana-password
+Content-Type: application/json
+
+{"plate": "4821-KLM", "status": "in_workshop", "mileage": 12650, "workshopId": 1}
+
+### Register a vehicle
+POST http://localhost:8080/vehicles
+Authorization: Basic admin admin-password
+Content-Type: application/json
+
+{"plate": "9902-HTZ", "status": "available", "mileage": 0}
+
+### Delete vehicle 2
+DELETE http://localhost:8080/vehicles/2
+Authorization: Basic admin admin-password
+
+### Who changed vehicle 1?
+GET http://localhost:8080/audit-logs?entityType=VEHICLE&entityId=1
+Authorization: Basic ana ana-password
+
+### Everything ana did
+GET http://localhost:8080/audit-logs?actorId=ana
+Authorization: Basic ana ana-password

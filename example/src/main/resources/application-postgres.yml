@@ -1,0 +1,9 @@
+# Start the database first: docker compose up -d   (from the example folder)
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/fleet
+    username: fleet
+    password: fleet
+  jpa:
+    hibernate:
+      ddl-auto: update

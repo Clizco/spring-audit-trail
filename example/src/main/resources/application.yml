@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: fleet-example
+  datasource:
+    url: jdbc:h2:mem:fleet;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+
+audit-trail:
+  store: jdbc            # write entries to the audit_logs table of the app's DataSource
+  name-keys: [name, plate]
+  redact: [vin]          # on top of the built-in password/token/secret/apiKey names
