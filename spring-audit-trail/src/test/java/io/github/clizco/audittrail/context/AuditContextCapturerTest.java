@@ -31,6 +31,14 @@ class AuditContextCapturerTest {
     }
 
     @Test
+    void blankRequestValues_areRecordedAsNull() {
+        // Spring's test framework binds an empty MockHttpServletRequest to every test thread.
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+
+        assertThat(new AuditContextCapturer(null).capture()).isEqualTo(AuditContext.system());
+    }
+
+    @Test
     void withoutRequestOrResolver_isSystem() {
         assertThat(new AuditContextCapturer(null).capture()).isEqualTo(AuditContext.system());
     }

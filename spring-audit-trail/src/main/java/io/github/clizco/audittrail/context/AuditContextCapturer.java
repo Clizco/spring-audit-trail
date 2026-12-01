@@ -61,6 +61,11 @@ public class AuditContextCapturer {
                 return null;
             }
             HttpServletRequest request = servlet.getRequest();
+            String method = request.getMethod();
+            if (method == null || method.isBlank()) {
+                // Not a real HTTP request (for example the placeholder Spring's test framework binds).
+                return null;
+            }
             return new AuditContext(actor, request.getMethod(), request.getRequestURI(), request.getRemoteAddr(),
                     request.getHeader("User-Agent"));
         }
