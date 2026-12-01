@@ -61,9 +61,12 @@ public class StateExtractor {
         if (type instanceof ComponentType component) {
             String[] names = component.getPropertyNames();
             Type[] subtypes = component.getSubtypes();
+            Set<String> ignored = ignoredFieldsOf(component.getReturnedClass());
             Object[] values = (value == null) ? new Object[names.length] : component.getPropertyValues(value);
             for (int i = 0; i < names.length; i++) {
-                put(result, key + "." + names[i], subtypes[i], values[i], session);
+                if (!ignored.contains(names[i])) {
+                    put(result, key + "." + names[i], subtypes[i], values[i], session);
+                }
             }
             return;
         }

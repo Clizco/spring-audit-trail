@@ -22,11 +22,16 @@ public final class Redactor {
         if (extra != null) {
             all.addAll(extra);
         }
-        this.needles = all.stream().map(key -> key.toLowerCase(Locale.ROOT)).toList();
+        this.needles = all.stream().map(Redactor::normalize).toList();
     }
 
     public boolean isRedacted(String key) {
-        String lower = key.toLowerCase(Locale.ROOT);
-        return needles.stream().anyMatch(lower::contains);
+        String normalized = normalize(key);
+        return needles.stream().anyMatch(normalized::contains);
+    }
+
+    /** Lower case without separators, so {@code api_key}, {@code API-KEY} and {@code apiKey} all match. */
+    private static String normalize(String key) {
+        return key.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
     }
 }

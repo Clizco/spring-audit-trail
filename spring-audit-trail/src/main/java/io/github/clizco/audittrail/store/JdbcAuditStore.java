@@ -14,6 +14,9 @@ import io.github.clizco.audittrail.AuditAction;
 import io.github.clizco.audittrail.AuditActor;
 import io.github.clizco.audittrail.AuditEntry;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -34,6 +37,7 @@ public class JdbcAuditStore implements AuditQueryStore {
     private final String table;
     private final boolean createTable;
     private final AtomicBoolean tableReady = new AtomicBoolean();
+    private final TransactionTemplate tx;
 
     public JdbcAuditStore(JdbcTemplate jdbc, JsonMapper json, String table, boolean createTable) {
         if (table == null || !SAFE_TABLE.matcher(table).matches()) {
@@ -43,6 +47,15 @@ public class JdbcAuditStore implements AuditQueryStore {
         this.json = json;
         this.table = table;
         this.createTable = createTable;
+        // Entries are written in their own short transaction, so they are committed whatever the pool's
+        // auto-commit setting is, and never on the connection of the business transaction that just finished.
+        this.tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    /** Cuts a value to its column width, so an oversized header or name can never make the insert fail. */
+    private static String fit(String value, int width) {
+        return (value == null || value.length() <= width) ? value : value.substring(0, width);
     }
 
     @Override
@@ -57,21 +70,21 @@ public class JdbcAuditStore implements AuditQueryStore {
         }
         ensureTable();
         String sql = "INSERT INTO " + table + " (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        jdbc.batchUpdate(sql, entries, entries.size(), (ps, e) -> {
+        tx.executeWithoutResult(status -> jdbc.batchUpdate(sql, entries, entries.size(), (ps, e) -> {
             ps.setString(1, e.id());
             ps.setString(2, e.action().name());
-            ps.setString(3, e.entityType());
-            ps.setString(4, e.entityId());
-            ps.setString(5, e.entityName());
+            ps.setString(3, fit(e.entityType(), 128));
+            ps.setString(4, fit(e.entityId(), 128));
+            ps.setString(5, fit(e.entityName(), 255));
             ps.setString(6, json.writeValueAsString(e.changes()));
-            ps.setString(7, e.actor().id());
-            ps.setString(8, e.actor().name());
-            ps.setString(9, e.method());
-            ps.setString(10, e.path());
-            ps.setString(11, e.ip());
-            ps.setString(12, e.userAgent());
+            ps.setString(7, fit(e.actor().id(), 128));
+            ps.setString(8, fit(e.actor().name(), 255));
+            ps.setString(9, fit(e.method(), 10));
+            ps.setString(10, fit(e.path(), 2048));
+            ps.setString(11, fit(e.ip(), 64));
+            ps.setString(12, fit(e.userAgent(), 512));
             ps.setTimestamp(13, Timestamp.from(e.timestamp()));
-        });
+        }));
     }
 
     @Override
@@ -91,7 +104,7 @@ public class JdbcAuditStore implements AuditQueryStore {
         pageArgs.add(size);
         pageArgs.add((long) page * size);
         List<AuditEntry> items = jdbc.query("SELECT " + COLUMNS + " FROM " + table + where
-                + " ORDER BY created_at DESC LIMIT ? OFFSET ?", this::mapRow, pageArgs.toArray());
+                + " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", this::mapRow, pageArgs.toArray());
         return new AuditPage(items, page, size, total == null ? 0 : total);
     }
 
@@ -120,7 +133,7 @@ public class JdbcAuditStore implements AuditQueryStore {
             if (tableReady.get()) {
                 return;
             }
-            jdbc.execute("CREATE TABLE IF NOT EXISTS " + table + " ("
+            tx.executeWithoutResult(status -> jdbc.execute("CREATE TABLE IF NOT EXISTS " + table + " ("
                     + "id VARCHAR(36) PRIMARY KEY, "
                     + "action VARCHAR(16) NOT NULL, "
                     + "entity_type VARCHAR(128) NOT NULL, "
@@ -133,7 +146,7 @@ public class JdbcAuditStore implements AuditQueryStore {
                     + "path VARCHAR(2048), "
                     + "ip VARCHAR(64), "
                     + "user_agent VARCHAR(512), "
-                    + "created_at TIMESTAMP NOT NULL)");
+                    + "created_at TIMESTAMP NOT NULL)"));
             tableReady.set(true);
         }
     }

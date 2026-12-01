@@ -30,20 +30,44 @@ public class TransactionCollector {
         }
         ChangeBuffer buffer = (ChangeBuffer) TransactionSynchronizationManager.getResource(this);
         if (buffer == null) {
-            ChangeBuffer created = new ChangeBuffer();
-            TransactionSynchronizationManager.bindResource(this, created);
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-
-                @Override
-                public void afterCompletion(int status) {
-                    TransactionSynchronizationManager.unbindResourceIfPossible(TransactionCollector.this);
-                    if (status == STATUS_COMMITTED && !created.isEmpty()) {
-                        writer.write(created.drain(clock));
-                    }
-                }
-            });
-            buffer = created;
+            buffer = new ChangeBuffer();
+            TransactionSynchronizationManager.bindResource(this, buffer);
+            TransactionSynchronizationManager.registerSynchronization(new BufferSynchronization(buffer));
         }
         buffer.add(change);
+    }
+
+    /**
+     * Ties one buffer to one transaction. Like Spring's own resource holders, the buffer is unbound while its
+     * transaction is suspended (for example by {@code REQUIRES_NEW}), so an inner transaction gets its own buffer
+     * and is written or discarded according to its own outcome.
+     */
+    private final class BufferSynchronization implements TransactionSynchronization {
+
+        private final ChangeBuffer buffer;
+
+        BufferSynchronization(ChangeBuffer buffer) {
+            this.buffer = buffer;
+        }
+
+        @Override
+        public void suspend() {
+            TransactionSynchronizationManager.unbindResourceIfPossible(TransactionCollector.this);
+        }
+
+        @Override
+        public void resume() {
+            TransactionSynchronizationManager.bindResource(TransactionCollector.this, buffer);
+        }
+
+        @Override
+        public void afterCompletion(int status) {
+            if (TransactionSynchronizationManager.getResource(TransactionCollector.this) == buffer) {
+                TransactionSynchronizationManager.unbindResource(TransactionCollector.this);
+            }
+            if (status == STATUS_COMMITTED && !buffer.isEmpty()) {
+                writer.write(buffer.drain(clock));
+            }
+        }
     }
 }

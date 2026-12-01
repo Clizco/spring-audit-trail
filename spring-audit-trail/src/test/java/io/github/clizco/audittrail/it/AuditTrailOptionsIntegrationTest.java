@@ -3,7 +3,12 @@ package io.github.clizco.audittrail.it;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import java.time.Clock;
+
 import io.github.clizco.audittrail.core.AuditErrorHandler;
+import io.github.clizco.audittrail.core.AuditWriter;
+import io.github.clizco.audittrail.core.PendingChange;
+import io.github.clizco.audittrail.core.TransactionCollector;
 import io.github.clizco.audittrail.it.TestApplication.Vehicle;
 import io.github.clizco.audittrail.it.TestApplication.VehicleRepository;
 import io.github.clizco.audittrail.it.TestApplication.Workshop;
@@ -78,6 +83,43 @@ class AuditTrailOptionsIntegrationTest {
 
             assertThat(vehicles.findById(vehicle.getId())).isPresent();
             assertThat(ERRORS).isNotEmpty().allSatisfy(e -> assertThat(e).hasMessage("audit db down"));
+        }
+    }
+
+    @Nested
+    @SpringBootTest(properties = { "audit-trail.async=false", "audit-trail.store=memory" })
+    class FailingListener {
+
+        static final List<Throwable> ERRORS = new CopyOnWriteArrayList<>();
+
+        @TestConfiguration
+        static class Config {
+
+            @Bean
+            TransactionCollector explodingCollector(AuditWriter writer) {
+                return new TransactionCollector(writer, Clock.systemUTC()) {
+                    @Override
+                    public void collect(PendingChange change) {
+                        throw new IllegalStateException("listener bug");
+                    }
+                };
+            }
+
+            @Bean
+            AuditErrorHandler recordingHandler() {
+                return (error, entries) -> ERRORS.add(error);
+            }
+        }
+
+        @Autowired
+        VehicleRepository vehicles;
+
+        @Test
+        void listenerFailure_doesNotRollBackBusinessTransaction() {
+            Vehicle vehicle = vehicles.save(new Vehicle("LST-001", "available", "Santander", null));
+
+            assertThat(vehicles.findById(vehicle.getId())).isPresent();
+            assertThat(ERRORS).isNotEmpty().allSatisfy(e -> assertThat(e).hasMessage("listener bug"));
         }
     }
 }

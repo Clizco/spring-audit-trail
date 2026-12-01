@@ -37,4 +37,14 @@ class RedactorTest {
         assertThat(Redactor.DEFAULTS).containsExactly("password", "passwd", "token", "accessToken",
                 "refreshToken", "secret", "authorization", "apiKey");
     }
+
+    @Test
+    void separatorsAndCaseAreIgnored() {
+        Redactor redactor = new Redactor(java.util.List.of());
+
+        assertThat(redactor.isRedacted("api_key")).isTrue();
+        assertThat(redactor.isRedacted("API-KEY")).isTrue();
+        assertThat(redactor.isRedacted("refresh_token")).isTrue();
+        assertThat(redactor.isRedacted("plate")).isFalse();
+    }
 }

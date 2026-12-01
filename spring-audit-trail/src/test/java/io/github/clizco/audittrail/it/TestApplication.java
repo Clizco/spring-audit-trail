@@ -51,11 +51,15 @@ public class TestApplication {
 
         private String city;
 
+        @AuditIgnore
+        private String gateCode;
+
         protected Address() {
         }
 
         public Address(String city) {
             this.city = city;
+            this.gateCode = "4321";
         }
     }
 

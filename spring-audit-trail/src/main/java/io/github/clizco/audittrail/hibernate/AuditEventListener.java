@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import io.github.clizco.audittrail.AuditAction;
 import io.github.clizco.audittrail.annotation.AuditIgnore;
 import io.github.clizco.audittrail.context.AuditContextCapturer;
+import io.github.clizco.audittrail.core.AuditErrorHandler;
 import io.github.clizco.audittrail.core.PendingChange;
 import io.github.clizco.audittrail.core.TransactionCollector;
 import io.github.clizco.audittrail.support.EntityNames;
@@ -39,8 +40,11 @@ public class AuditEventListener implements PostInsertEventListener, PostUpdateEv
 
     private final Set<String> excludedTypes;
 
+    private final AuditErrorHandler errorHandler;
+
     public AuditEventListener(StateExtractor extractor, AuditContextCapturer capturer, TransactionCollector collector,
-            List<String> nameKeys, Collection<String> excludedTypes) {
+            List<String> nameKeys, Collection<String> excludedTypes, AuditErrorHandler errorHandler) {
+        this.errorHandler = errorHandler;
         this.extractor = extractor;
         this.capturer = capturer;
         this.collector = collector;
@@ -73,6 +77,22 @@ public class AuditEventListener implements PostInsertEventListener, PostUpdateEv
     }
 
     private void record(AuditAction action, EntityPersister persister, Object id, Object[] oldState,
+            Object[] newState, SharedSessionContractImplementor session) {
+        try {
+            doRecord(action, persister, id, oldState, newState, session);
+        }
+        catch (RuntimeException ex) {
+            // Runs inside the flush: an audit failure must never roll back the application's transaction.
+            try {
+                errorHandler.onError(ex, List.of());
+            }
+            catch (RuntimeException ignored) {
+                // The error handler itself failed; nothing else can be done here.
+            }
+        }
+    }
+
+    private void doRecord(AuditAction action, EntityPersister persister, Object id, Object[] oldState,
             Object[] newState, SharedSessionContractImplementor session) {
         Class<?> entityClass = persister.getMappedClass();
         if (entityClass.isAnnotationPresent(AuditIgnore.class)) {

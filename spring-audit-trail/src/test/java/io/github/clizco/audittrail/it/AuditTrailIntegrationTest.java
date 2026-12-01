@@ -22,6 +22,7 @@ import org.hibernate.Hibernate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,7 +72,7 @@ class AuditTrailIntegrationTest {
                     .containsEntry("status", "available")
                     .containsEntry("location.city", "Santander")
                     .containsEntry("workshop", String.valueOf(workshop.getId()))
-                    .doesNotContainKeys("apiKey", "internalNotes", "notes", "id");
+                    .doesNotContainKeys("apiKey", "internalNotes", "notes", "id", "location.gateCode");
         });
     }
 
@@ -157,6 +158,41 @@ class AuditTrailIntegrationTest {
         });
 
         assertThat(store.find(AuditFilter.all(), 0, 1).total()).isEqualTo(before);
+    }
+
+    @Test
+    void requiresNew_innerRollback_outerCommit_auditsOnlyOuter() {
+        TransactionTemplate inner = new TransactionTemplate(tx.getTransactionManager());
+        inner.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Long[] ids = new Long[2];
+
+        tx.executeWithoutResult(s -> {
+            ids[0] = vehicles.saveAndFlush(new Vehicle("RN-OUT1", "available", "Santander", null)).getId();
+            inner.executeWithoutResult(i -> {
+                ids[1] = vehicles.saveAndFlush(new Vehicle("RN-IN01", "available", "Santander", null)).getId();
+                i.setRollbackOnly();
+            });
+        });
+
+        assertThat(entriesFor("VEHICLE", ids[0])).hasSize(1);
+        assertThat(entriesFor("VEHICLE", ids[1])).isEmpty();
+    }
+
+    @Test
+    void requiresNew_innerCommit_outerRollback_auditsOnlyInner() {
+        TransactionTemplate inner = new TransactionTemplate(tx.getTransactionManager());
+        inner.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Long[] ids = new Long[2];
+
+        tx.executeWithoutResult(s -> {
+            ids[0] = vehicles.saveAndFlush(new Vehicle("RN-OUT2", "available", "Santander", null)).getId();
+            ids[1] = inner.execute(
+                    i -> vehicles.saveAndFlush(new Vehicle("RN-IN02", "available", "Santander", null)).getId());
+            s.setRollbackOnly();
+        });
+
+        assertThat(entriesFor("VEHICLE", ids[0])).isEmpty();
+        assertThat(entriesFor("VEHICLE", ids[1])).hasSize(1);
     }
 
     @Test

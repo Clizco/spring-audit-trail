@@ -99,10 +99,11 @@ public class AuditTrailAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     AuditListenerRegistrar auditListenerRegistrar(ObjectProvider<EntityManagerFactory> factories,
-            AuditContextCapturer capturer, TransactionCollector collector, AuditTrailProperties properties) {
+            AuditContextCapturer capturer, TransactionCollector collector, AuditErrorHandler errorHandler,
+            AuditTrailProperties properties) {
         StateExtractor extractor = new StateExtractor(new Redactor(properties.getRedact()));
         AuditEventListener listener = new AuditEventListener(extractor, capturer, collector,
-                properties.getNameKeys(), properties.getExclude());
+                properties.getNameKeys(), properties.getExclude(), errorHandler);
         return new AuditListenerRegistrar(factories, listener);
     }
 }

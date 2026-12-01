@@ -136,7 +136,7 @@ All under the `audit-trail` prefix.
 | `audit-trail.async` | `true` | Write entries on a background thread after the commit. `false` writes them synchronously after the commit. |
 | `audit-trail.queue-capacity` | `10000` | Maximum entries waiting for the background writer. |
 | `audit-trail.shutdown-timeout` | `10s` | How long shutdown waits for queued entries to be written. |
-| `audit-trail.store` | `auto` | `auto` (JDBC when there is a `DataSource`, memory otherwise), `memory` or `jdbc`. |
+| `audit-trail.store` | `auto` | `auto` (JDBC when there is exactly one `DataSource`, memory otherwise), `memory` or `jdbc`. |
 | `audit-trail.memory.limit` | `1000` | Entries kept by the in-memory store; the oldest are evicted first. |
 | `audit-trail.jdbc.table` | `audit_logs` | Table used by the JDBC store. |
 | `audit-trail.jdbc.create-table` | `true` | Create the table on first use if it does not exist. |
@@ -146,7 +146,8 @@ All under the `audit-trail` prefix.
 **Memory** — keeps the latest `memory.limit` entries. Good for development and tests.
 
 **JDBC** — writes to your application's `DataSource`. The table is created on first use (turn that off with
-`jdbc.create-table=false` and manage it with Flyway/Liquibase):
+`jdbc.create-table=false` and manage it with Flyway/Liquibase). Each batch is written in its own short transaction,
+and values longer than their column are truncated rather than rejected:
 
 ```sql
 CREATE TABLE audit_logs (
@@ -171,6 +172,7 @@ CREATE TABLE audit_logs (
 ```java
 @Bean
 AuditStore auditStore(KafkaTemplate<String, AuditEntry> kafka) {
+    // kafka.send is asynchronous: its failures surface in the returned future, not in AuditErrorHandler.
     return entry -> kafka.send("audit-trail", entry.entityId(), entry);
 }
 ```
@@ -181,7 +183,12 @@ Implement `AuditQueryStore` as well if you want to read entries back through the
 
 Plainly: **best effort**.
 
-- Entries are only written after the transaction **commits**; a rollback writes nothing.
+- Inside a Spring-managed transaction (`@Transactional`, `TransactionTemplate`, Spring Data repositories), entries
+  are only written after it **commits**; a rollback writes nothing, and a `REQUIRES_NEW` transaction is written or
+  discarded on its own outcome.
+- Changes made with no Spring transaction at all (for example a plain `EntityManager` with
+  `em.getTransaction()`) are written immediately at flush, one entry per flush, even if that transaction later rolls
+  back.
 - With `async=true` (the default) they go to a bounded queue drained by one background thread. On a graceful
   shutdown the queue is drained for up to `shutdown-timeout`. **A crash can lose queued entries.**
 - If the queue is full or the store throws, the entries go to the `AuditErrorHandler` (by default, a warning in the
@@ -202,6 +209,8 @@ library.
 - Behind a reverse proxy, the IP is the proxy's unless you enable `ForwardedHeaderFilter`
   (`server.forward-headers-strategy=framework`).
 - Only Hibernate is supported as the JPA provider.
+- With several transaction managers, a transaction opened on one manager inside a transaction of another is grouped
+  with the outer one.
 
 ## Running the example
 
