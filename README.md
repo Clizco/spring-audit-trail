@@ -32,6 +32,11 @@ every entity insert, update and delete is recorded.
 
 *(Real output of the [example app](example) after `PUT /vehicles/1` as user `ana`.)*
 
+**Contents:** [Why](#why) · [Compared with Envers and Spring Data auditing](#compared-with-envers-and-spring-data-auditing) ·
+[Install](#install) · [Usage](#usage) · [Options](#options) · [Stores](#stores) ·
+[Delivery guarantees](#delivery-guarantees) · [Limitations](#limitations) · [Running the example](#running-the-example) ·
+[Contributing](#contributing)
+
 ## Why
 
 Sooner or later someone asks "who changed this, and what was it before?". Answering that by hand means sprinkling
@@ -48,6 +53,22 @@ actually reached the database — not what a controller thought it was sending.
 - **Never breaks your request**: entries are written after the commit, and a failing store is reported, not thrown.
 - **Safe by default**: secret-looking fields (`password`, `token`, `apiKey`, …) never reach the log; lazy
   associations are recorded by id without being loaded.
+
+## Compared with Envers and Spring Data auditing
+
+|  | spring-audit-trail | Hibernate Envers | Spring Data JPA auditing |
+|---|---|---|---|
+| Keeps a history of changes | ✅ one entry per change | ✅ a revision per change | ❌ only the latest `@CreatedBy` / `@LastModifiedBy` / dates on the row |
+| What is stored | only the changed fields, `{ old, new }` | a full snapshot of the entity, in one `_AUD` table per entity | four columns on your own table |
+| Who made the change | ✅ from Spring Security, automatically | needs a custom `RevisionListener` | ✅ via an `AuditorAware` bean |
+| HTTP context (method, path, IP, User-Agent) | ✅ automatic | ❌ | ❌ |
+| Schema changes | one `audit_logs` table, created for you | one extra table per audited entity, plus `REVINFO` | extra columns on each entity |
+| Setup | add the dependency | add the dependency and `@Audited` on each entity | `@EnableJpaAuditing` and annotations on each entity |
+| Same transaction as your data | ❌ written after commit ([details](#delivery-guarantees)) | ✅ | ✅ |
+
+Pick **Envers** when you need to rebuild an entity exactly as it was at a past revision, or the audit must commit
+atomically with your data. Pick **spring-audit-trail** when you want a readable activity log — who changed which
+fields, from where — with no per-entity setup.
 
 ## Install
 
@@ -233,6 +254,13 @@ curl -u ana:ana-password "localhost:8080/audit-logs?entityType=VEHICLE&entityId=
 
 It uses H2 in memory by default. For PostgreSQL: `docker compose up -d` in `example/`, then run with
 `--spring.profiles.active=postgres`.
+
+## Contributing
+
+Issues and pull requests are welcome — bug reports, new stores (MongoDB, Kafka, Elasticsearch…), collection
+diffing, or docs fixes. Run `./mvnw verify` before opening a PR.
+
+If `spring-audit-trail` saves you some time, a ⭐ on GitHub helps other developers find it.
 
 ## License
 
